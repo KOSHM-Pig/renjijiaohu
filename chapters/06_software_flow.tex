@@ -1,0 +1,146 @@
+\chapter{系统软件流程}
+
+\section{软件流程总体说明}
+本系统的软件流程围绕``上电初始化、身份验证、语音识别、指令解析与运动执行''展开。系统启动后先完成各硬件设备与软件模块初始化，然后进入锁定状态。在锁定状态下系统仅运行摄像头采集与人脸识别流程；当识别到授权用户后，系统进入解锁状态，随后开启语音指令识别与运动控制流程。
+
+从整体上看，系统软件流程可分为以下几个阶段：
+\begin{enumerate}
+    \item 系统初始化阶段：完成摄像头、麦克风、底盘控制接口及相关算法模块初始化；
+    \item 身份认证阶段：持续进行图像采集和人脸识别，判断是否允许解锁；
+    \item 语音控制阶段：在解锁后接收并识别语音口令；
+    \item 运动执行阶段：根据口令生成底盘动作指令并驱动车辆运动；
+    \item 安全控制阶段：当识别失败或系统异常时输出停止指令。
+\end{enumerate}
+
+\section{主程序流程}
+主程序流程如图所示。
+
+\begin{figure}[H]
+    \centering
+    \resizebox{0.92\textwidth}{!}{
+    \begin{tikzpicture}[
+        x=1cm,
+        y=1cm,
+        font=\small,
+        process/.style={draw, rounded corners, align=center, minimum width=4.1cm, minimum height=1.05cm},
+        decision/.style={draw, diamond, align=center, aspect=2.0, inner sep=1pt, minimum width=3.2cm, minimum height=1.25cm},
+        line/.style={-Latex, thick},
+        labelbox/.style={fill=white, inner sep=1pt, align=center}
+    ]
+        \node[process] (start) at (0,0) {系统上电启动};
+        \node[process] (init) at (0,-1.8) {初始化摄像头、麦克风\\与底盘控制接口};
+        \node[process] (lock) at (0,-3.6) {系统进入锁定状态};
+        \node[process] (captureface) at (0,-5.4) {采集图像并进行人脸识别};
+        \node[decision] (faceok) at (0,-7.7) {识别为\\授权用户？};
+        \node[process] (unlock) at (0,-9.8) {系统解锁};
+        \node[process] (voice) at (0,-11.6) {采集语音并进行\\离线口令识别};
+        \node[decision] (cmdok) at (0,-13.9) {识别到\\有效口令？};
+        \node[process] (map) at (0,-16.0) {映射为底盘控制命令};
+        \node[process] (exec) at (0,-17.8) {执行前进、左转\\或右转};
+
+        \node[process] (retryface) at (7.2,-7.7) {保持锁定并继续\\进行人脸识别};
+        \node[process] (retryvoice) at (8.2,-13.9) {输出停止指令后\\等待下一条语音};
+
+        \draw[line] (start) -- (init);
+        \draw[line] (init) -- (lock);
+        \draw[line] (lock) -- (captureface);
+        \draw[line] (captureface) -- (faceok);
+        \draw[line] (faceok) -- node[left]{是} (unlock);
+        \draw[line] (unlock) -- (voice);
+        \draw[line] (voice) -- (cmdok);
+        \draw[line] (cmdok) -- node[left]{是} (map);
+        \draw[line] (map) -- (exec);
+
+        \draw[line] (faceok.east) -- node[labelbox, above]{否} (retryface.west);
+        \draw[line] (retryface.north) |- ++(0,1.2) -| (captureface.east);
+
+        \draw[line] (cmdok.east) -- node[labelbox, above]{否} (retryvoice.west);
+        \draw[line] (retryvoice.north) |- ++(0,2.3) -| (voice.east);
+
+        \draw[line] (exec.west) -| ++(-2.8,0) |- node[pos=0.25, labelbox, left]{动作完成后\\返回识别} (voice.west);
+    \end{tikzpicture}
+    }
+    \caption{系统主程序流程图}
+\end{figure}
+
+根据上述流程图，主程序的核心处理逻辑如下：
+\begin{enumerate}
+    \item 系统启动后完成硬件初始化和参数配置；
+    \item 在锁定状态下持续采集图像并执行人脸识别；
+    \item 若识别到授权用户，则切换至解锁状态；
+    \item 在解锁状态下采集语音并完成离线识别；
+    \item 若识别结果为有效控制口令，则生成底盘控制命令并执行动作；
+    \item 若识别失败或口令无效，则保持安全状态并继续等待下一轮输入。
+\end{enumerate}
+
+\section{系统状态机设计}
+为了更清晰地描述系统在不同运行阶段之间的切换关系，本文进一步给出系统状态机图。该状态机以``锁定''和``已解锁''为核心控制状态，并结合运动执行过程，将系统划分为初始化、锁定等待、待命控制、前进执行、左转执行、右转执行和安全停止等状态。
+
+\begin{figure}[H]
+    \centering
+    \resizebox{0.98\textwidth}{!}{
+    \begin{tikzpicture}[
+        x=1cm,
+        y=1cm,
+        font=\small,
+        state/.style={draw, rounded corners, align=center, minimum width=2.8cm, minimum height=1.0cm},
+        line/.style={-Latex, thick},
+        labelbox/.style={fill=white, inner sep=1.2pt, align=center}
+    ]
+        \node[state] (init) at (0,0) {初始化};
+        \node[state] (locked) at (4.5,0) {锁定等待};
+        \node[state] (ready) at (10.5,0) {已解锁\\待命};
+
+        \node[state] (forward) at (2.5,-4.0) {前进执行};
+        \node[state] (left) at (10.5,-4.0) {左转执行};
+        \node[state] (right) at (18.5,-4.0) {右转执行};
+        \node[state] (stop) at (10.5,-8.0) {安全停止};
+
+        \draw[line] (init) -- node[above]{初始化完成} (locked);
+        \draw[line] (locked) -- node[above]{人脸识别通过} (ready);
+
+        \draw[line] (ready.south west) to[out=-165,in=25] node[pos=0.35, labelbox, left]{前进} (forward.north east);
+        \draw[line] (forward.north) to[out=80,in=-165] node[pos=0.72, labelbox, above]{完成} (ready.south west);
+
+        \draw[line] (ready.south west) -- node[pos=0.40, labelbox, left]{左转} (left.north west);
+        \draw[line] (left.north east) -- node[pos=0.60, labelbox, right]{完成} (ready.south east);
+
+        \draw[line] (ready.south east) to[out=-15,in=155] node[pos=0.35, labelbox, right]{右转} (right.north west);
+        \draw[line] (right.north) to[out=100,in=-15] node[pos=0.72, labelbox, above]{完成} (ready.south east);
+
+        \draw[line] (ready.south east) -- node[midway, labelbox, right]{无效口令\\识别失败} (stop.north east);
+        \draw[line] (forward.south east) to[out=-60,in=165] node[pos=0.50, labelbox, left]{异常/停止} (stop.north west);
+        \draw[line] (left.south) -- node[midway, labelbox, right]{异常/停止} (stop.north);
+        \draw[line] (right.south west) to[out=-120,in=15] node[pos=0.50, labelbox, right]{异常/停止} (stop.north east);
+
+        \draw[line] (stop.north west) -- node[midway, labelbox, left]{恢复待命} (ready.south west);
+        \draw[line] (ready.north) |- ++(0,1.5) -| node[pos=0.45, labelbox, above]{超时或重新上锁} (locked.north);
+        \draw[line] (stop.west) -| ++(-4.5,0) |- node[pos=0.35, labelbox, left]{持续异常} (locked.south);
+    \end{tikzpicture}
+    }
+    \caption{系统运行状态机图}
+\end{figure}
+
+状态机中各状态的含义如下：
+\begin{enumerate}
+    \item 初始化状态：系统完成摄像头、麦克风和底盘控制接口的启动与参数装载；
+    \item 锁定等待状态：系统仅执行人脸识别，不响应运动控制口令；
+    \item 已解锁待命状态：系统已经通过身份验证，等待语音控制命令；
+    \item 前进、左转、右转执行状态：系统根据识别到的有效口令驱动底盘完成对应动作；
+    \item 安全停止状态：当出现无效口令、识别失败或运行异常时，系统输出停止指令并进入安全状态。
+\end{enumerate}
+
+该状态机体现了系统``先认证、后控制''的设计原则，同时保证了在异常条件下能够回退到安全状态，从而提高系统的可控性与可靠性。
+
+\section{关键模块流程}
+\subsection{人脸识别解锁流程}
+人脸识别模块主要负责对摄像头输入图像进行采集、预处理、目标检测和身份匹配。系统可预先保存授权用户的人脸特征信息，在运行时将实时采集到的人脸与白名单模板进行比对。当匹配成功时，主控程序将系统状态变量由``锁定''切换为``已解锁''。
+
+\subsection{语音控制流程}
+语音控制模块在系统解锁后启动工作。麦克风采集到语音信号后，离线语音识别模块输出文本或命令标签。系统主要识别``前进''、``左转''和``右转''三种主运动口令，主控程序再将识别结果映射为底盘动作，例如将``前进''映射为双轮正转，将``左转''映射为左轮减速或右轮加速等控制方式。当识别失败、口令无效或系统处于异常状态时，主控程序输出``停止''指令，以保证无人车处于安全状态。
+
+\subsection{控制接口衔接流程}
+由于当前底盘接口尚未完全确定，因此软件设计中建议将底盘控制部分封装为独立接口层。主控模块仅输出统一的动作命令，如``forward''、``left''、``right''和``stop''，底盘接口层再根据具体硬件实现串口控制、GPIO 控制或 PWM 控制。该方式有利于后续替换底盘驱动方案，提高系统的可维护性。
+
+\section{本章小结}
+本章对系统软件流程进行了设计，给出了系统主程序流程图，并分别说明了人脸识别解锁、语音识别控制和底盘控制接口衔接的实现思路。该流程设计体现了``先解锁、后控制''的工作机制，能够满足无人车安全性与基础功能实现的双重要求。

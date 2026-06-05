@@ -1,0 +1,49 @@
+\documentclass[12pt,a4paper,oneside]{ctexrep}
+
+% 页面与排版设置
+\usepackage[left=2.8cm,right=2.8cm,top=3cm,bottom=3cm]{geometry}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc}
+
+% 超链接显示设置
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue,
+    citecolor=black
+}
+
+% 行距设置
+\setstretch{1.5}
+
+\title{系统设计论文题目\\[1em]\large LaTeX 框架占位稿}
+\author{作者姓名}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\clearpage
+
+% 按章节拆分文件，便于后续独立编写
+\include{chapters/01_background}
+\include{chapters/02_research_status}
+\include{chapters/03_theory}
+\include{chapters/04_overall_design}
+\include{chapters/05_subsystem_i}
+\include{chapters/06_software_flow}
+\include{chapters/07_experiment_validation}
+\include{chapters/08_conclusion}
+
+\appendix
+\include{chapters/09_appendix}
+
+\end{document}

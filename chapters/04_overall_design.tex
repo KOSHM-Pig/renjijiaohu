@@ -1,0 +1,87 @@
+\chapter{系统总体方案}
+
+\section{系统目标}
+本系统以 Jetson Orin Nano Super 无人车平台为核心，构建一个能够完成``人脸识别解锁 + 语音离线控制''的基础演示型智能车系统。系统在保证基本可实现性的前提下，实现无人车前进、左转和右转三种简单运动控制功能，并利用摄像头完成身份确认，确保只有授权用户才能下达控制指令。
+
+系统的主要目标如下：
+\begin{enumerate}
+    \item 实现基于 OpenCV 的单人白名单人脸识别解锁功能；
+    \item 实现基于离线语音识别的控制口令识别功能；
+    \item 建立语音指令到无人车运动控制指令之间的映射关系；
+    \item 完成摄像头、麦克风、Jetson 主控与底盘执行机构之间的协同工作；
+    \item 保证系统结构简单、便于调试，满足课程设计与实验验证需求。
+\end{enumerate}
+
+\section{总体架构}
+本系统总体上可划分为输入感知层、识别处理层、主控决策层和执行层。输入感知层负责采集图像与语音信息；识别处理层分别完成人脸识别与语音识别；主控决策层负责解锁状态管理、指令判断和运动控制生成；执行层根据控制命令驱动无人车底盘动作。
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        node distance=1.2cm and 1.6cm,
+        block/.style={draw, rounded corners, align=center, minimum width=2.9cm, minimum height=1.1cm},
+        io/.style={draw, trapezium, trapezium left angle=70, trapezium right angle=110, align=center, minimum width=2.8cm, minimum height=1.0cm},
+        line/.style={-Latex, thick}
+    ]
+        \node[io] (user) {用户};
+        \node[io, below left=of user] (camera) {摄像头输入};
+        \node[io, below right=of user] (mic) {麦克风输入};
+
+        \node[block, below=of camera] (face) {OpenCV 人脸检测\\与身份识别};
+        \node[block, below=of mic] (voice) {离线语音识别\\模块};
+
+        \node[block, below=2.0cm of $(face)!0.5!(voice)$, minimum width=4.6cm, minimum height=1.4cm] (control) {Jetson 主控决策模块\\解锁判断、口令解析、状态管理};
+        \node[block, below=of control] (motion) {运动控制指令生成};
+        \node[block, below=of motion] (chassis) {底盘驱动与电机执行机构};
+        \node[block, below=of chassis] (car) {无人车运动状态输出};
+
+        \draw[line] (user) -- (camera);
+        \draw[line] (user) -- (mic);
+        \draw[line] (camera) -- (face);
+        \draw[line] (mic) -- (voice);
+        \draw[line] (face) -- (control);
+        \draw[line] (voice) -- (control);
+        \draw[line] (control) -- (motion);
+        \draw[line] (motion) -- (chassis);
+        \draw[line] (chassis) -- (car);
+    \end{tikzpicture}
+    \caption{系统总体功能框图}
+\end{figure}
+
+系统中各功能模块之间的关系如下：
+\begin{enumerate}
+    \item 摄像头持续采集用户图像，供人脸检测与身份匹配模块使用；
+    \item 麦克风采集用户语音，离线语音识别模块提取并识别控制口令；
+    \item Jetson 主控模块根据人脸识别结果维护系统锁定状态；
+    \item 仅当系统处于解锁状态时，语音指令才会被转换为运动控制命令；
+    \item 底盘驱动模块接收控制指令后驱动电机，实现无人车运动。
+\end{enumerate}
+
+\section{工作原理}
+系统上电后首先进入锁定状态。此时摄像头采集到的人脸图像将送入 OpenCV 人脸识别模块进行处理。若识别结果与预先录入的白名单用户一致，则系统从锁定状态切换到解锁状态，并允许后续语音控制流程启动。
+
+在解锁状态下，麦克风采集用户发出的离线语音口令，语音识别模块对输入信号进行识别，系统主要响应``前进''、``左转''和``右转''三种主运动命令。主控程序接收到有效口令后，将其映射为底盘控制指令，再由底盘驱动模块控制对应电机动作，从而实现无人车运动。``停止''命令不作为三种主运动之一，而是作为安全控制指令，在识别失败、异常状态或等待下一条命令时用于保证系统处于安全状态。
+
+为了保证系统安全性，当出现以下情况时，主控模块应默认输出停止命令：
+\begin{enumerate}
+    \item 人脸未识别通过，系统仍处于锁定状态；
+    \item 语音识别结果为空或识别置信度不足；
+    \item 控制命令不在预定义口令集合内；
+    \item 系统运行异常或通信异常。
+\end{enumerate}
+
+\section{总体方案论证}
+本方案采用 Jetson Orin Nano Super 作为系统核心处理平台，具备较强的图像处理和边缘计算能力，能够满足摄像头图像处理与语音识别控制任务的基本需求。系统引入``先认证、后控制''的设计思路，将身份验证与运动控制分离，有助于提升系统安全性和功能完整性。
+
+在人脸识别方面，采用 OpenCV 进行实现，能够降低系统开发复杂度，方便在课程设计阶段完成快速部署与演示验证。在语音控制方面，采用离线识别方式，能够避免网络环境对系统实时性和稳定性的影响，更适合无人车本地部署场景。
+
+总体而言，该方案具有以下特点：
+\begin{enumerate}
+    \item 功能完整，覆盖身份认证与运动控制两个核心环节；
+    \item 技术路线清晰，软硬件模块职责明确；
+    \item 便于后续扩展，例如增加避障、路径规划或多人授权识别等功能；
+    \item 适合作为课程设计和论文写作中的基础实现方案。
+\end{enumerate}
+
+\section{本章小结}
+本章围绕语音识别控制无人车系统的总体设计方案进行了说明，明确了系统目标、总体功能架构、工作原理以及技术路线。通过总体功能框图可以看出，系统以 Jetson 为主控核心，融合摄像头与麦克风输入，实现了人脸识别解锁和离线语音控制的协同工作，为后续分系统设计和软件流程设计奠定了基础。
